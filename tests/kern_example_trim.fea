@@ -16,6 +16,11 @@
 @MMK_R_LAT_v = [v w];
 @MMK_R_quotedbl = [quotesingle quotedbl];
 
+
+lookup LTR_kerning useExtension {
+lookupflag IgnoreMarks;
+
+
 # glyph, glyph exceptions:
 pos Lcaron V -57;
 
@@ -67,3 +72,7 @@ pos @MMK_L_LAT_A V -119;
 pos @MMK_L_LAT_L @MMK_R_LAT_Y -108;
 pos @MMK_L_LAT_L @MMK_R_quotedbl -110;
 pos @MMK_L_LAT_L V -119;
+
+
+} LTR_kerning;
+

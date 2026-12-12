@@ -29,9 +29,23 @@ def _check_input_file(parser, file_name):
     return file_name
 
 
+def _package_version():
+    from importlib.metadata import PackageNotFoundError, version
+    try:
+        return version("afdko-python-modules")
+    except PackageNotFoundError:
+        return "unknown"
+
+
 def _get_args(args=None):
     parser = argparse.ArgumentParser(
         description=__doc__,
+    )
+
+    parser.add_argument(
+        "--version",
+        action="version",
+        version=f"%(prog)s {_package_version()}",
     )
 
     parser.add_argument(

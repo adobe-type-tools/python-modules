@@ -4,6 +4,11 @@
 @MMK_L_LAT_ABC = [A B C];
 @MMK_R_LAT_ABC = [A B C];
 
+
+lookup LTR_kerning useExtension {
+lookupflag IgnoreMarks;
+
+
 # glyph, glyph exceptions:
 pos A A 20;
 pos A B 0;
@@ -17,3 +22,7 @@ pos C C 5;
 pos D A 20;
 pos D B 10;
 pos D C -5;
+
+
+} LTR_kerning;
+

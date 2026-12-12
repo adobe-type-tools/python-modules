@@ -22,6 +22,51 @@ The goadbWriter extracts a UFO’s glyph order into a GlyphOrderAndAliasDB file.
 
 
 
+## Contextual GPOS writers
+
+Install the optional contextual dependencies with `pip install -e ".[ctx]"`.
+Python 3.10 or later is required.
+`ckernFeatureWriter` writes bare and contextual kerning from a UFO or designspace.
+`cmarkFeatureWriter` writes base and contextual mark features.
+Both commands accept an explicit `--goadb PATH`.
+The `contextual` package contains their shared core and joining-type data.
+
+Project paths, source-padding supplements, corpus filtering and trigger-audit callbacks remain with the caller.
+Import `contextual.ckern.ckernFeatureWriter.main` with a `supplements` object to supply project behavior.
+The mark entry point accepts `base_substitutions`, `oracle_factory` and `otf_path`.
+No command requires a source-checkout path on `sys.path`.
+
+Contextual kern roots remain unsplit by default.
+Use `--check-built-font OTF` to measure compiled GPOS offsets.
+After identifying size pressure, `--split-lookup NAME` requests full-context chunks of at most 1,000 rules.
+Competing rules stay together; multi-mark roots cannot use this splitting method.
+Recompile and check offsets after splitting.
+
+#### Usage:
+```zsh
+
+    # write bare and contextual kern feature files for a UFO
+    ckernFeatureWriter font.ufo --goadb GlyphOrderAndAliasDB
+
+    # inspect compiled GPOS lookup offset headroom on a built font
+    ckernFeatureWriter font.ufo --check-built-font font.otf
+
+    # write flat and contextual mark feature files for a UFO
+    cmarkFeatureWriter font.ufo --goadb GlyphOrderAndAliasDB -t -c -m
+
+    # run a contextual mark dry run without writing files
+    cmarkFeatureWriter font.ufo --goadb GlyphOrderAndAliasDB --dry-run
+
+    # further usage information
+    ckernFeatureWriter -h
+    cmarkFeatureWriter -h
+
+```
+
+#### Specifications:
+- [Contextual kerning storage and emission (`contextual/ckern/CKERN_SPEC.md`)](contextual/ckern/CKERN_SPEC.md)
+- [Contextual mark anchor grammar and emission (`contextual/cmark/CMARK_SPEC.md`)](contextual/cmark/CMARK_SPEC.md)
+
 ## `kernFeatureWriter`
 The kernFeatureWriter exports the kerning and groups data within a UFO to a
 `makeotf`-compatible GPOS kern feature file.

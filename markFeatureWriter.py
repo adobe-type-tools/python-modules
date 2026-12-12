@@ -103,6 +103,7 @@ class Defaults(object):
         self.abvm_file = 'abvm.fea'
         self.blwm_file = 'blwm.fea'
         self.mkgrp_name = 'COMBINING_MARKS'
+        self.goadb = None
 
 
 def check_input_file(parser, file_name):
@@ -122,8 +123,15 @@ def check_input_file(parser, file_name):
     return file_name
 
 
-def get_args(args=None):
+def _package_version():
+    from importlib.metadata import PackageNotFoundError, version
+    try:
+        return version('afdko-python-modules')
+    except PackageNotFoundError:
+        return 'unknown'
 
+
+def build_parser():
     defaults = Defaults()
     parser = argparse.ArgumentParser(
         description=__doc__,
@@ -131,9 +139,18 @@ def get_args(args=None):
     )
 
     parser.add_argument(
+        '--version',
+        action='version',
+        version=f'%(prog)s {_package_version()}')
+
+    parser.add_argument(
         'input_file',
         type=lambda f: check_input_file(parser, f),
         help='input UFO or designspace file')
+
+    parser.add_argument(
+        '--goadb', type=Path, default=defaults.goadb,
+        help='limit output to active source glyph names in this GOADB')
 
     parser.add_argument(
         '-t', '--trim_tags',
@@ -201,7 +218,11 @@ def get_args(args=None):
         default=defaults.mkgrp_name,
         help='name for group containing all mark glyphs')
 
-    return parser.parse_args(args)
+    return parser
+
+
+def get_args(args=None):
+    return build_parser().parse_args(args)
 
 
 def write_output(directory, file, line_list):
@@ -534,6 +555,7 @@ class MarkFeatureWriter(object):
         self.indic_format = args.indic_format
         self.write_mkmk = args.write_mkmk
         self.write_classes = args.write_classes
+        self.goadb = getattr(args, 'goadb', None)
 
         if args.input_file:
             input_path = Path(args.input_file)
@@ -559,6 +581,22 @@ class MarkFeatureWriter(object):
             )
 
         combining_marks_group = self.groups[self.mkgrp_name]
+
+        if getattr(self, 'goadb', None) is not None:
+            from afdko.makeotf import getGOADBData
+
+            active = {source for final, source, unicode_value
+                      in getGOADBData(self.goadb)}
+            excluded = sorted(
+                name for name, glyph in self.glyphs.items()
+                if name not in active and glyph.anchors)
+            if excluded:
+                print('Excluding non-shipping anchored glyphs: '
+                      + ', '.join(excluded))
+            self.glyphs = {name: glyph for name, glyph in self.glyphs.items()
+                           if name in active}
+            combining_marks_group = [name for name in combining_marks_group
+                                     if name in active]
 
         combining_marks = [self.glyphs[g_name]
                            for g_name in combining_marks_group]
@@ -635,7 +673,7 @@ class MarkFeatureWriter(object):
 
         # ligature lookups
         for anchor_name, gname_index_dict in sorted(liga_anchor_dict.items()):
-            if anchor_name in combining_anchor_dict:
+            if f'_{anchor_name}' in combining_anchor_dict:
                 liga_lookup = self.make_liga_lookup(
                     anchor_name, gname_index_dict)
                 mark_feature_content.append(liga_lookup)
@@ -803,26 +841,23 @@ class MarkFeatureWriter(object):
                 output.extend(sorted(content) + [''])
         return output
 
-    def make_lookup_wrappers(self, anchor_name, lookup_prefix, mkmk=False):
+    def make_lookup_wrappers(self, anchor_name, lookup_prefix, mkmk=False,
+                             mkmk_filter=None):
         '''
         make the fences the lookup is surrounded by - something like
         lookup MARK_BASE_above {
         } MARK_BASE_above;
         '''
-        rtl = anchor_name.endswith(('AR', 'HE', 'RTL'))
-
         lookup_flag = ['lookupflag']
-        if rtl:
-            lookup_flag.append('RightToLeft')
-
         if mkmk:
-            lookup_flag.append(f'MarkAttachmentType @MC_{anchor_name}')
+            filter_class = mkmk_filter or f'@MC_{anchor_name}'
+            lookup_flag.append(f'UseMarkFilteringSet {filter_class}')
 
-        if not any([mkmk, rtl]):
+        if not mkmk:
             lookup_flag = None
 
         lookup_name = f'{lookup_prefix}{anchor_name}'
-        open_lookup = f'lookup {lookup_name} {{'
+        open_lookup = f'lookup {lookup_name} useExtension {{'
         if lookup_flag:
             open_lookup += '\n\t' + ' '.join(lookup_flag) + ';\n'
         close_lookup = f'}} {lookup_name};'
@@ -909,14 +944,18 @@ class MarkFeatureWriter(object):
 
     def make_mkmk_lookup(self, anchor_name, a_mate):
 
-        open_lookup, close_lookup = self.make_lookup_wrappers(
-            anchor_name, 'MKMK_MARK_', mkmk=True)
-
         pos_to_gname = []
         for position, g_list in a_mate.pos_name_dict.items():
             pos_to_gname.append((position, self.sort_gnames(g_list)))
 
         pos_to_gname.sort(key=lambda x: self.glyph_order[x[1][0]])
+        base_gnames = self.sort_gnames(
+            [g for _, g_list in pos_to_gname for g in g_list])
+        mkmk_filter = f'[@MC_{anchor_name} {" ".join(base_gnames)}]'
+
+        open_lookup, close_lookup = self.make_lookup_wrappers(
+            anchor_name, 'MKMK_MARK_', mkmk=True, mkmk_filter=mkmk_filter)
+
         mkmk_attachments = []
 
         for position, g_names in pos_to_gname:

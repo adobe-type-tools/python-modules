@@ -28,19 +28,18 @@ classifiers = [
     "Operating System :: OS Independent",
     "Programming Language :: Python",
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.6",
-    "Programming Language :: Python :: 3.7",
-    "Programming Language :: Python :: 3.8",
-    "Programming Language :: Python :: 3.9",
     "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Topic :: Text Processing :: Fonts",
 ]
-requires-python = ">=3.6"
+requires-python = ">=3.10"
 dependencies = [
     "afdko",
 ]
+
+[project.optional-dependencies]
+ctx = ["defcon", "fontTools", "uharfbuzz"]
 
 [project.urls]
 Homepage = "https://github.com/adobe-type-tools/python-modules"
@@ -51,13 +50,25 @@ Issues = "https://github.com/adobe-type-tools/python-modules/issues"
 kernFeatureWriter = "kernFeatureWriter:main"
 markFeatureWriter = "markFeatureWriter:main"
 goadbWriter = "goadbWriter:main"
+ckernFeatureWriter = "contextual.ckern.ckernFeatureWriter:main"
+cmarkFeatureWriter = "contextual.cmark.cmarkFeatureWriter:main"
 
 [tool.setuptools]
+packages = [
+    "contextual",
+    "contextual.ckern",
+    "contextual.cmark",
+    "contextual.gsub",
+    "contextual.io",
+]
 py-modules = [
     "kernFeatureWriter",
     "markFeatureWriter",
     "goadbWriter",
 ]
+
+[tool.setuptools.package-data]
+"contextual.io" = ["DerivedJoiningType.txt"]
 
 [tool.setuptools_scm]
 write_to = "_version.py"
@@ -74,7 +85,7 @@ addopts = [
 ]
 
 [tool.coverage.run]
-source = ["kernFeatureWriter", "markFeatureWriter", "goadbWriter"]
+source = ["kernFeatureWriter", "markFeatureWriter", "goadbWriter", "contextual"]
 omit = [
     "*/tests/*",
     "*/test_*",

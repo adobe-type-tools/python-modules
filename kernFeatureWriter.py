@@ -47,12 +47,13 @@ This tool exports the kerning and groups data within a UFO to a
 
 import argparse
 import itertools
+import sys
 import time
 from abc import abstractmethod
 from collections import defaultdict
 from graphlib import TopologicalSorter, CycleError
 from pathlib import Path
-from math import copysign
+from math import copysign, isfinite
 
 import defcon
 from fontTools.designspaceLib import (
@@ -62,7 +63,7 @@ from fontTools.designspaceLib import (
 
 # constants
 RTL_GROUP = 'RTL_KERNING'
-RTL_TAGS = ['_ARA', '_HEB', '_RTL']
+RTL_TAGS = ['_ARA', '_HEB', '_RTL', 'HEB_', 'ARA_']
 SHORTINSTNAMEKEY = 'com.adobe.type.shortInstanceName'
 GROUPSPLITSUFFIX = '_split'
 
@@ -242,6 +243,18 @@ class KernAdapter(object):
         '''
         pass
 
+    @staticmethod
+    def _integer_value(value):
+        if (
+            isinstance(value, bool) or not isinstance(value, (int, float))
+            or (isinstance(value, float) and not isfinite(value))
+        ):
+            raise ValueError(f'Kern value must be a finite number: {value!r}')
+        result = int(round(value))
+        if value != result:
+            print(f'warning: decimal kern value {value} rounded to {result}', file=sys.stderr)
+        return result
+
     @abstractmethod
     def value_is_zero(self, value):
         '''
@@ -297,7 +310,7 @@ class UFOKernAdapter(KernAdapter):
         return v_exception
 
     def value_string(self, value, rtl=False):
-        # adding 0 makes a -0.0 into a 0.0
+        value = self._integer_value(value)
         if rtl:
             return '<{0:g} 0 {0:g} 0>'.format(value + 0)
         else:
@@ -447,7 +460,7 @@ class DesignspaceKernAdapter(KernAdapter):
             except CycleError as err:
                 print(f'glyphs in group {g} have different orderings across '
                       'different sources, ordering cannot be preserved')
-                l = ordering.keys()
+                l = list(ordering.keys())
             self._groups[g] = l
 
         return self._groups
@@ -543,8 +556,8 @@ class DesignspaceKernAdapter(KernAdapter):
         return r
 
     def value_string(self, value, rtl=False):
-        # adding 0 makes a -0.0 into a 0.0
         assert len(value) == len(self.fonts)
+        value = [None if v is None else self._integer_value(v) for v in value]
         format_str = '<{0:g} 0 {0:g} 0>' if rtl else '{0:g}'
         def_value = value[0] + 0
         if all(v is None or v == def_value for v in value):
@@ -581,7 +594,7 @@ class KerningSanitizer(object):
 
     '''
 
-    def __init__(self, a):
+    def __init__(self, a, groups_emptied_by_filter=frozenset()):
         self.a = a
         self.kerning = {}
         self.groups = {}
@@ -600,40 +613,63 @@ class KerningSanitizer(object):
         self.empty_groups = [
             g for (g, gl) in self.source_groups.items() if not gl
         ]
+        self.groups_emptied_by_filter = (
+            set(groups_emptied_by_filter) & set(self.empty_groups))
         # groups containing glyphs not in the UFO
         self.invalid_groups = [
             g for (g, gl) in self.source_groups.items() if not
             set(gl) <= self.source_glyphs
         ]
-        bad_group_set = set(self.invalid_groups) | set(self.empty_groups)
+        live_groups = {
+            g: [gl for gl in members if gl in self.source_glyphs]
+            for g, members in self.source_groups.items()
+        }
+        self.groups_emptied_by_missing_glyphs = [
+            g for g in self.invalid_groups if not live_groups[g]]
+        bad_group_set = (
+            set(self.groups_emptied_by_missing_glyphs) | set(self.empty_groups))
         # remaining groups
         self.valid_groups = {
             g for g in self.source_groups.keys()
             if g not in bad_group_set and is_kerning_group(g)
         }
-        # Build glyph_to_group maps for each side, testing for and
-        # eliminating conflicts by marking groups as conflicting
-        left_group_set  = {
-            l for l, r in self.source_kerning.keys() if l in self.valid_groups}
-        right_group_set = {
-            r for l, r in self.source_kerning.keys() if r in self.valid_groups}
-        for gs, g2g, cg in ((left_group_set, self.left_glyph_to_group,
+        # Build glyph_to_group maps for each side in source order; a glyph
+        # already claimed on that side is removed from the later group.
+        group_order = {gn: i for (i, gn) in enumerate(self.source_groups)}
+        left_groups = sorted({
+            l for l, r in self.source_kerning.keys() if l in self.valid_groups} | {
+            g for g in self.valid_groups if g.startswith('public.kern1.')},
+            key=group_order.get)
+        right_groups = sorted({
+            r for l, r in self.source_kerning.keys() if r in self.valid_groups} | {
+            g for g in self.valid_groups if g.startswith('public.kern2.')},
+            key=group_order.get)
+        for gs, g2g, cg in ((left_groups, self.left_glyph_to_group,
                              self.left_conflict_groups),
-                            (right_group_set, self.right_glyph_to_group,
+                            (right_groups, self.right_glyph_to_group,
                              self.right_conflict_groups)):
             for g in gs:
-                for gl in self.source_groups[g]:
-                    if gl in g2g:
-                        cg[g] = gl
+                kept = []
+                for gl in live_groups[g]:
+                    if gl in g2g and g2g[gl] != g:
+                        cg.setdefault(g, []).append(gl)
                     else:
                         g2g[gl] = g
-        self.valid_groups -= set(self.left_conflict_groups.keys())
-        self.valid_groups -= set(self.right_conflict_groups.keys())
+                        kept.append(gl)
+                live_groups[g] = kept
+        self.groups_emptied_by_conflict = sorted(
+            (g for g in self.valid_groups if not live_groups[g]),
+            key=group_order.get)
+        self.valid_groups -= set(self.groups_emptied_by_conflict)
         self.valid_items = self.source_glyphs | self.valid_groups
         # pairs containing an invalid glyph or group
         self.invalid_pairs = [
             pair for pair in self.source_kerning.keys() if not
             set(pair) <= self.valid_items
+        ]
+        self.filtered_pairs = [
+            pair for pair in self.invalid_pairs
+            if set(pair) - self.valid_items <= self.groups_emptied_by_filter
         ]
         invalid_pair_set = set(self.invalid_pairs)
         self.kerning = {
@@ -641,8 +677,20 @@ class KerningSanitizer(object):
             pair not in invalid_pair_set
         }
         self.groups = {
-            gn: self.source_groups.get(gn)
+            gn: live_groups[gn]
             for gn in self.get_used_group_names(self.source_groups)
+        }
+        self._left_group_claims = self.left_glyph_to_group
+        self._right_group_claims = self.right_glyph_to_group
+        left_used = {l for l, r in self.kerning}
+        right_used = {r for l, r in self.kerning}
+        self.left_glyph_to_group = {
+            gl: gn for gn, members in self.groups.items() if gn in left_used
+            for gl in members
+        }
+        self.right_glyph_to_group = {
+            gl: gn for gn, members in self.groups.items() if gn in right_used
+            for gl in members
         }
         self.reference_groups = {
             gn: g_set for gn, g_set in self.source_groups.items() if not
@@ -660,29 +708,70 @@ class KerningSanitizer(object):
             used_groups.extend([item for item in pair if is_group(item)])
         return sorted(set(used_groups), key=lambda item: group_order[item])
 
-    def report(self):
+    def report(self, verbose=True, retired_glyphs=frozenset()):
         '''
         Report findings of invalid pairs and groups.
         '''
+        if not verbose:
+            expected_items = self.valid_items | self.groups_emptied_by_filter | set(retired_glyphs)
+            invalid_pairs = [
+                pair for pair in self.invalid_pairs
+                if any(item not in expected_items for item in pair)
+            ]
+            empty_groups = set(self.empty_groups) - self.groups_emptied_by_filter
+            conflicts = sum(
+                len(gl) for cg in (
+                    self.left_conflict_groups, self.right_conflict_groups)
+                for gl in cg.values())
+            if empty_groups or self.invalid_groups or conflicts or invalid_pairs:
+                print(
+                    f'warning: kerning source has {len(empty_groups)} empty '
+                    f'groups, {len(self.invalid_groups)} groups with missing '
+                    f'glyphs, {conflicts} double-mapped glyphs and '
+                    f'{len(invalid_pairs)} invalid pairs; use --verbose for '
+                    'details',
+                    file=sys.stderr,
+                )
+            return
         for group in self.empty_groups:
             print(f'group {group} is empty')
         for group in self.invalid_groups:
             glyph_set = set(self.source_groups[group])
             extraneous_glyphs = sorted(glyph_set - self.source_glyphs,
                 key=lambda item: self.source_glyph_order.get(item, item))
-            print(
-                f'group {group} contains extraneous glyph(s): '
-                f'[{", ".join(extraneous_glyphs)}]')
-        for cg, g2g, desc in (
-            (self.left_conflict_groups, self.left_glyph_to_group, 'left'),
-            (self.right_conflict_groups, self.right_glyph_to_group, 'right')
-        ):
-            for group, gl in cg.items():
+            if group in self.groups_emptied_by_missing_glyphs:
                 print(
-                    f'group {group} ignored because it contains glyph {gl} '
-                    f'double-mapped on {desc} side (other group is {g2g[gl]})')
+                    f'group {group} ignored because none of its glyphs are '
+                    f'in the font: [{", ".join(extraneous_glyphs)}]')
+            else:
+                print(
+                    f'group {group}: missing glyph(s) dropped: '
+                    f'[{", ".join(extraneous_glyphs)}]')
+        for cg, g2g, desc in (
+            (self.left_conflict_groups, self._left_group_claims, 'left'),
+            (self.right_conflict_groups, self._right_group_claims, 'right')
+        ):
+            for group, glyphs in cg.items():
+                for gl in glyphs:
+                    print(
+                        f'glyph {gl} dropped from group {group}: double-mapped '
+                        f'on {desc} side (kept in group {g2g[gl]})')
+                if group in self.groups_emptied_by_conflict:
+                    print(
+                        f'group {group} ignored because all of its glyphs are '
+                        f'double-mapped on {desc} side')
 
+        if self.filtered_pairs:
+            print(
+                f'Filtered pairs: {len(self.filtered_pairs)} '
+                f'(on {len(self.groups_emptied_by_filter)} group(s) with no '
+                f'shipping members)'
+            )
+
+        filtered_pair_set = set(self.filtered_pairs)
         for pair in self.invalid_pairs:
+            if pair in filtered_pair_set:
+                continue
             invalid_items = sorted(
                 set(pair) - self.valid_items, key=pair.index)
             for item in invalid_items:
@@ -755,7 +844,7 @@ class KernProcessor(object):
         Remap a single item from public.kern style to @MMK style (if it is
         a group). Otherwise, just pass it through.
         '''
-        if 'public.kern1.' in item_name:
+        if item_name.startswith('public.kern1.'):
             stripped_name = item_name.replace('public.kern1.', '')
             if stripped_name.startswith('@MMK_L_'):
                 # UFO2 files contain the @ in the XML, Defcon reads it as
@@ -765,7 +854,7 @@ class KernProcessor(object):
                 # UFO3 files just contain the public.kern notation
                 return item_name.replace('public.kern1.', '@MMK_L_')
 
-        elif 'public.kern2.' in item_name:
+        elif item_name.startswith('public.kern2.'):
             stripped_name = item_name.replace('public.kern2.', '')
             if stripped_name.startswith('@MMK_R_'):
                 return stripped_name
@@ -949,7 +1038,7 @@ class KernProcessor(object):
 
 class MakeMeasuredSubtables(object):
 
-    def __init__(self, kernDict, kerning, groups, maxSubtableSize):
+    def __init__(self, kernDict, kerning, groups, maxSubtableSize, verbose=True):
 
         self.kernDict = kernDict
         self.subtables = []
@@ -959,8 +1048,9 @@ class MakeMeasuredSubtables(object):
         coverageTableSize = 2 + (2 * self.numberOfKernedGlyphs)
         # maxSubtableSize = 2 ** 14
 
-        print('coverage table size:', coverageTableSize)
-        print('  max subtable size:', maxSubtableSize)
+        if verbose:
+            print('coverage table size:', coverageTableSize)
+            print('  max subtable size:', maxSubtableSize)
         # If Extension is not used, coverage and class subtables are
         # pushed to very end of GPOS block.
         #
@@ -1048,7 +1138,10 @@ class MakeMeasuredSubtables(object):
 
 class run(object):
 
-    def __init__(self, adapter, args=None):
+    def __init__(
+        self, adapter, args=None, groups_emptied_by_filter=frozenset(),
+        verbose=True, retired_glyphs=frozenset(),
+    ):
 
         if not args:
             args = Defaults()
@@ -1057,6 +1150,7 @@ class run(object):
             return
 
         self.a = adapter
+        self.verbose = verbose
         self.minKern = args.min_value
         self.write_subtables = args.write_subtables
         self.subtable_size = args.subtable_size
@@ -1065,8 +1159,8 @@ class run(object):
         self.ignore_suffix = args.ignore_suffix
         self.trimmedPairs = 0
 
-        ks = KerningSanitizer(self.a)
-        ks.report()
+        ks = KerningSanitizer(self.a, groups_emptied_by_filter)
+        ks.report(verbose=verbose, retired_glyphs=retired_glyphs)
         kp = KernProcessor(
             self.a, ks.groups, ks.kerning, ks.reference_groups,
             ks.left_glyph_to_group, ks.right_glyph_to_group,
@@ -1074,10 +1168,17 @@ class run(object):
 
         fea_data = self._make_fea_data(kp)
         self.header = self.make_header(args)
-        output_path = self.a.path().parent / args.output_name
+        output_path_arg = Path(args.output_name)
+        if output_path_arg.is_dir():
+            output_path = output_path_arg / Defaults().output_name
+        else:
+            output_path = self.a.path().parent / args.output_name
         self.write_fea_data(fea_data, output_path)
         if not args.no_locations and self.a.has_locations():
-            locations_path = self.a.path().parent / args.locations_name
+            if output_path_arg.is_dir():
+                locations_path = output_path_arg / Path(args.locations_name).name
+            else:
+                locations_path = self.a.path().parent / args.locations_name
             self.write_locations(self.a, locations_path, args.user_values)
 
     def make_header(self, args):
@@ -1145,7 +1246,9 @@ class run(object):
 
                 st_output.append(
                     self._dict2pos(table, self.minKern, rtl=rtl))
-        print(f'{self.num_subtables} subtables created')
+        count = self.num_subtables_rtl if rtl else self.num_subtables
+        if self.verbose:
+            print(f'{count} subtables created')
         return st_output
 
     def _make_fea_data(self, kp):
@@ -1210,6 +1313,7 @@ class run(object):
         # Check if LTR pairs exist
         ltr_container_dicts = [i[0] for i in order_ltr_ext + order_ltr]
         if any(ltr_container_dicts):
+            ltr_start = len(output)
 
             for container_dict, minKern, comment, enum in order_ltr:
                 if container_dict:
@@ -1222,25 +1326,32 @@ class run(object):
 
                 glyph_to_class_subtables = MakeMeasuredSubtables(
                     kp.glyph_group, kp.kerning, kp.groups,
-                    self.subtable_size).subtables
+                    self.subtable_size, verbose=self.verbose).subtables
                 output.extend(self._build_st_output(
                     glyph_to_class_subtables, '\n# glyph, group:'))
 
                 class_to_class_subtables = MakeMeasuredSubtables(
                     kp.group_group, kp.kerning, kp.groups,
-                    self.subtable_size).subtables
+                    self.subtable_size, verbose=self.verbose).subtables
                 output.extend(self._build_st_output(
                     class_to_class_subtables,
                     '\n# group, glyph and group, group:')
                 )
+
+            if any(line.startswith(('pos ', 'enum pos '))
+                   for block in output[ltr_start:] for line in block.splitlines()):
+                output.insert(ltr_start, (
+                    '\n\nlookup LTR_kerning useExtension {\n'
+                    'lookupflag IgnoreMarks;\n'))
+                output.append('\n\n} LTR_kerning;\n')
 
         # Check if RTL pairs exist
         rtl_container_dicts = [i[0] for i in order_rtl_ext + order_rtl]
         if any(rtl_container_dicts):
 
             lookup_rtl_open = (
-                '\n\nlookup RTL_kerning {\n'
-                'lookupflag RightToLeft IgnoreMarks;\n')
+                '\n\nlookup RTL_kerning useExtension {\n'
+                'lookupflag IgnoreMarks;\n')
             lookup_rtl_close = '\n\n} RTL_kerning;\n'
 
             output.append(lookup_rtl_open)
@@ -1257,14 +1368,14 @@ class run(object):
 
                 rtl_glyph_class_subtables = MakeMeasuredSubtables(
                     kp.rtl_glyph_group, kp.kerning, kp.groups,
-                    self.subtable_size).subtables
+                    self.subtable_size, verbose=self.verbose).subtables
                 output.extend(self._build_st_output(
                     rtl_glyph_class_subtables,
                     '\n# RTL glyph, group:', rtl=True))
 
                 rtl_class_class_subtables = MakeMeasuredSubtables(
                     kp.rtl_group_group, kp.kerning, kp.groups,
-                    self.subtable_size).subtables
+                    self.subtable_size, verbose=self.verbose).subtables
                 output.extend(self._build_st_output(
                     rtl_class_class_subtables,
                     '\n# RTL group, glyph and group, group:', rtl=True))
@@ -1275,9 +1386,10 @@ class run(object):
 
     def write_fea_data(self, data, output_path):
 
-        print(f'Saving {output_path.name} file...')
+        if self.verbose:
+            print(f'Saving {output_path.name} file...')
 
-        if self.trimmedPairs > 0:
+        if self.trimmedPairs > 0 and self.verbose:
             print(f'Trimmed pairs: {self.trimmedPairs}')
 
         with open(output_path, 'w') as blob:
@@ -1287,11 +1399,13 @@ class run(object):
                 blob.write('\n'.join(data))
                 blob.write('\n')
 
-        print(f'Output file written to {output_path}')
+        if self.verbose:
+            print(f'Output file written to {output_path}')
 
     def write_locations(self, adapter, locations_path, userUnits=False):
 
-        print(f'Saving {locations_path.name} file...')
+        if self.verbose:
+            print(f'Saving {locations_path.name} file...')
 
         data = ['# Named locations', '']
 
@@ -1305,7 +1419,8 @@ class run(object):
             blob.write('\n'.join(data))
             blob.write('\n')
 
-        print(f'Output file written to {locations_path}')
+        if self.verbose:
+            print(f'Output file written to {locations_path}')
 
 
 def check_input_file(parser, file_name):
@@ -1326,13 +1441,25 @@ def check_input_file(parser, file_name):
     return file_name
 
 
-def get_args(args=None):
+def _package_version():
+    from importlib.metadata import PackageNotFoundError, version
+    try:
+        return version('afdko-python-modules')
+    except PackageNotFoundError:
+        return 'unknown'
 
+
+def build_parser():
     defaults = Defaults()
     parser = argparse.ArgumentParser(
         description=__doc__,
         formatter_class=argparse.RawDescriptionHelpFormatter
     )
+
+    parser.add_argument(
+        '--version',
+        action='version',
+        version=f'%(prog)s {_package_version()}')
 
     parser.add_argument(
         'input_file',
@@ -1416,7 +1543,11 @@ def get_args(args=None):
         )
     )
 
-    return parser.parse_args(args)
+    return parser
+
+
+def get_args(args=None):
+    return build_parser().parse_args(args)
 
 
 def main(test_args=None):

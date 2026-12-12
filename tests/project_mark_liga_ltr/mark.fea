@@ -6,7 +6,7 @@ markClass acutecmb.cap <anchor 0 694> @MC_above;
 markClass dotaccentcmb.cap <anchor -1 694> @MC_above;
 markClass dotbelowcmb <anchor 0 -20> @MC_below;
 
-lookup MARK_BASE_above {
+lookup MARK_BASE_above useExtension {
 	@bGC_a_above = [ a g ];
 	@bGC_b_above = [ b l ];
 	pos base @bGC_a_above <anchor 267 523> mark @MC_above;
@@ -37,7 +37,7 @@ lookup MARK_BASE_above {
 } MARK_BASE_above;
 
 
-lookup MARK_BASE_below {
+lookup MARK_BASE_below useExtension {
 	@bGC_d_below = [ d v ];
 	@bGC_k_below = [ k u ];
 	pos base @bGC_d_below <anchor 313 -20> mark @MC_below;
@@ -68,7 +68,7 @@ lookup MARK_BASE_below {
 } MARK_BASE_below;
 
 
-lookup MARK_LIGATURE_above {
+lookup MARK_LIGATURE_above useExtension {
 	pos ligature f_i <anchor 320 745> mark @MC_above ligComponent <anchor 507 523> mark @MC_above;
 	pos ligature f_i_i <anchor 320 745> mark @MC_above ligComponent <anchor 507 523> mark @MC_above ligComponent <anchor 852 523> mark @MC_above;
 	pos ligature f_i_i_i <anchor 320 745> mark @MC_above ligComponent <anchor 507 523> mark @MC_above ligComponent <anchor 852 523> mark @MC_above ligComponent <anchor 1197 523> mark @MC_above;
@@ -80,7 +80,7 @@ lookup MARK_LIGATURE_above {
 } MARK_LIGATURE_above;
 
 
-lookup MARK_LIGATURE_below {
+lookup MARK_LIGATURE_below useExtension {
 	pos ligature f_i <anchor 172 -20> mark @MC_below ligComponent <anchor 511 -20> mark @MC_below;
 	pos ligature f_i_i <anchor 172 -20> mark @MC_below ligComponent <anchor 511 -20> mark @MC_below ligComponent <anchor 856 -20> mark @MC_below;
 	pos ligature f_i_i_i <anchor 172 -20> mark @MC_below ligComponent <anchor 511 -20> mark @MC_below ligComponent <anchor 856 -20> mark @MC_below ligComponent <anchor 1201 -20> mark @MC_below;
