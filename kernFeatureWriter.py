@@ -444,7 +444,7 @@ class DesignspaceKernAdapter(KernAdapter):
             try:
                 ts = TopologicalSorter(ordering)
                 l = list(ts.static_order())
-            except CycleError as err:
+            except CycleError:
                 print(f'glyphs in group {g} have different orderings across '
                       'different sources, ordering cannot be preserved')
                 l = ordering.keys()
@@ -1322,7 +1322,7 @@ def check_input_file(parser, file_name):
         elif not file_path.is_file():
             parser.error(f'{file_name} is not a file')
     else:
-        parser.error(f'Unrecognized input file type')
+        parser.error('Unrecognized input file type')
     return file_name
 
 
