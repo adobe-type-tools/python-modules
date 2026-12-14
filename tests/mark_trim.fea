@@ -6,13 +6,13 @@ markClass @mGC_above_0_690 <anchor 0 690> @MC_above;
 
 markClass commabelowcmb <anchor 0 -20> @MC_below;
 
-lookup MARK_BASE_above {
+lookup MARK_BASE_above useExtension {
 	pos base O <anchor 354 690> mark @MC_above;
 	pos base o <anchor 275 495> mark @MC_above;
 } MARK_BASE_above;
 
 
-lookup MARK_BASE_below {
+lookup MARK_BASE_below useExtension {
 	pos base O <anchor 354 -20> mark @MC_below;
 	pos base o <anchor 275 -20> mark @MC_below;
 } MARK_BASE_below;

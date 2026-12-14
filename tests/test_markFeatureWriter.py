@@ -183,25 +183,27 @@ def test_make_lookup_wrappers():
     assert 'MARK_BASE_anchorLTR' in open_ltr
     assert 'MARK_BASE_anchorLTR' in close_ltr
 
-    # RTL mark lookup
+    # RTL mark lookup omits inert RightToLeft flag
     open_rtl, close_rtl = mfw.make_lookup_wrappers('anchorAR', 'MARK_BASE_')
-    assert 'lookupflag RightToLeft;' in open_rtl
+    assert 'RightToLeft' not in open_rtl
+    assert 'lookupflag' not in open_rtl
 
-    # RTL mark lookup
+    # RTL mark lookup omits inert RightToLeft flag
     open_rtl, close_rtl = mfw.make_lookup_wrappers('anchorRTL', 'MARK_BASE_')
-    assert 'lookupflag RightToLeft;' in open_rtl
+    assert 'RightToLeft' not in open_rtl
+    assert 'lookupflag' not in open_rtl
 
     # mkmk lookup
     open_ltr, close_ltr = mfw.make_lookup_wrappers(
         'anchorLTR', 'MKMK_MARK_', mkmk=True)
     assert 'MKMK_MARK_anchorLTR' in open_ltr
-    assert 'lookupflag MarkAttachmentType @MC_anchorLTR;' in open_ltr
+    assert 'lookupflag UseMarkFilteringSet @MC_anchorLTR;' in open_ltr
 
     # RTL mkmk lookup
     open_ltr, close_ltr = mfw.make_lookup_wrappers(
         'anchorHE', 'MKMK_MARK_', mkmk=True)
     assert 'MKMK_MARK_anchorHE' in open_ltr
-    assert 'lookupflag RightToLeft MarkAttachmentType @MC_anchorHE;' in open_ltr
+    assert 'lookupflag UseMarkFilteringSet @MC_anchorHE;' in open_ltr
 
 
 def test_liga_ltr():
@@ -267,3 +269,55 @@ def test_invalid_input_file(capsys):
         main([str(ufo_path)])
     out, err = capsys.readouterr()
     assert 'Unrecognized input file type' in err
+
+
+def test_liga_lookup_emitted_when_mark_has_only_attaching_anchor(tmp_path):
+    f = Font()
+    liga = f.newGlyph('l_a')
+    liga.width = 500
+    liga.appendAnchor({'name': 'ringAR1ST', 'x': 100, 'y': 500})
+    liga.appendAnchor({'name': 'ringAR2ND', 'x': 200, 'y': 500})
+    mark = f.newGlyph('ring')
+    mark.appendAnchor({'name': '_ringAR', 'x': 0, 'y': 400})
+    f.groups['COMBINING_MARKS'] = ['ring']
+    ufo_path = tmp_path / 'liga_ring.ufo'
+    f.save(ufo_path)
+    mark_fea = tmp_path / 'mark.fea'
+    args = Defaults()
+    args.input_file = ufo_path
+    args.mark_file = mark_fea
+    MarkFeatureWriter(args)
+    text = mark_fea.read_text(encoding='utf-8')
+    assert 'lookup MARK_LIGATURE_ringAR' in text
+    assert 'pos ligature l_a' in text
+
+
+def test_goadb_excludes_non_shipping_glyphs(tmp_path, capsys):
+    f = Font()
+    shipped = f.newGlyph('alef')
+    shipped.width = 500
+    shipped.appendAnchor({'name': 'topAR', 'x': 100, 'y': 500})
+    dropped = f.newGlyph('alef.old')
+    dropped.width = 500
+    dropped.appendAnchor({'name': 'topAR', 'x': 100, 'y': 500})
+    mark = f.newGlyph('fatha')
+    mark.appendAnchor({'name': '_topAR', 'x': 0, 'y': 400})
+    f.groups['COMBINING_MARKS'] = ['fatha']
+    ufo_path = tmp_path / 'goadb_test.ufo'
+    f.save(ufo_path)
+    goadb_path = tmp_path / 'GlyphOrderAndAliasDB'
+    goadb_path.write_text('uni0627\talef\tuni0627\nuni064E\tfatha\tuni064E\n',
+                          encoding='utf-8')
+    mark_fea = tmp_path / 'mark.fea'
+    args = Defaults()
+    args.input_file = ufo_path
+    args.mark_file = mark_fea
+    args.goadb = goadb_path
+    MarkFeatureWriter(args)
+    out = capsys.readouterr().out
+    text = mark_fea.read_text(encoding='utf-8')
+    assert 'Excluding non-shipping anchored glyphs: alef.old' in out
+    assert 'pos base alef ' in text
+    assert 'alef.old' not in text
+
+

@@ -1,5 +1,5 @@
-lookup MKMK_MARK_aboveLC {
-	lookupflag MarkAttachmentType @MC_aboveLC;
+lookup MKMK_MARK_aboveLC useExtension {
+	lookupflag UseMarkFilteringSet [@MC_aboveLC gravecmb acutecmb circumflexcmb];
 
 	pos mark gravecmb <anchor 0 758> mark @MC_aboveLC;
 	pos mark acutecmb <anchor 0 758> mark @MC_aboveLC;
@@ -7,8 +7,8 @@ lookup MKMK_MARK_aboveLC {
 } MKMK_MARK_aboveLC;
 
 
-lookup MKMK_MARK_belowLC {
-	lookupflag MarkAttachmentType @MC_belowLC;
+lookup MKMK_MARK_belowLC useExtension {
+	lookupflag UseMarkFilteringSet [@MC_belowLC commabelowcmb dotbelowcmb];
 
 	pos mark commabelowcmb <anchor 0 -253> mark @MC_belowLC;
 	pos mark dotbelowcmb <anchor 0 -203> mark @MC_belowLC;
