@@ -16,6 +16,11 @@
 @MMK_R_LAT_v = [v w];
 @MMK_R_quotedbl = [quotesingle quotedbl];
 
+
+lookup LTR_kerning useExtension {
+lookupflag IgnoreMarks;
+
+
 # glyph, group exceptions:
 enum pos Lcaron @MMK_R_LAT_Y -57;
 enum pos Lcaron @MMK_R_quotedbl -68;
@@ -53,3 +58,7 @@ pos @MMK_L_LAT_v @MMK_R_LAT_v 10;
 pos @MMK_L_quotedbl @MMK_R_LAT_A -85;
 pos @MMK_L_quotedbl @MMK_R_LAT_O -29;
 pos @MMK_L_quotedbl @MMK_R_LAT_i 10;
+
+
+} LTR_kerning;
+

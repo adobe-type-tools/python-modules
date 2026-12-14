@@ -16,6 +16,11 @@
 @MMK_R_LAT_m = [dotlessi];
 @MMK_R_LAT_t = [t tcaron tcedilla tcommaaccent];
 
+
+lookup LTR_kerning useExtension {
+lookupflag IgnoreMarks;
+
+
 # glyph, glyph:
 pos V backslash 10;
 pos backslash V -100;
@@ -54,3 +59,7 @@ pos @MMK_L_LAT_icircumflex @MMK_R_LAT_icircumflex 40;
 pos @MMK_L_LAT_icircumflex backslash 21;
 pos @MMK_L_LAT_t @MMK_R_LAT_t 9;
 pos @MMK_L_LAT_t V -40;
+
+
+} LTR_kerning;
+

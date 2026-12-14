@@ -67,10 +67,13 @@ def test_make_header():
     assert header[0].startswith('# Created:')
 
 
-def test_dict2pos():
+def test_dict2pos(tmp_path):
     ufo_path = TEST_DIR / 'kern_example.ufo'
     f = defcon.Font(ufo_path)
-    kfw = run_local(f, None)
+    args = Defaults()
+    args.input_file = ufo_path
+    args.output_name = tmp_path / 'kern.fea'
+    kfw = run_local(f, args)
     kfw.write_trimmed_pairs = False
 
     pv_dict = {
@@ -243,7 +246,7 @@ def test_main():
     assert read_file(fea_example) == read_file(fea_temp)
 
 
-def test_phantom_input_ufo(capsys):
+def test_phantom_input_ufo(capsys, tmp_path):
     '''
     non-existent input UFO
     '''
@@ -251,12 +254,12 @@ def test_phantom_input_ufo(capsys):
     args = Defaults()
     args.input_file = ufo_path
     with pytest.raises(SystemExit):
-        main([str(ufo_path)])
+        main([str(ufo_path), '--output_name', str(tmp_path / 'kern.fea')])
     out, err = capsys.readouterr()
     assert 'phantom.ufo does not exist' in err
 
 
-def test_invalid_input_file(capsys):
+def test_invalid_input_file(capsys, tmp_path):
     '''
     invalid input file
     '''
@@ -264,7 +267,7 @@ def test_invalid_input_file(capsys):
     args = Defaults()
     args.input_file = ufo_path
     with pytest.raises(SystemExit):
-        main([str(ufo_path)])
+        main([str(ufo_path), '--output_name', str(tmp_path / 'kern.fea')])
     out, err = capsys.readouterr()
     assert 'Unrecognized input file type' in err
 
@@ -462,8 +465,8 @@ def test_nightmare(capsys):
     expected_output = (
         'group public.kern1.empty is empty\n'
         'group public.kern2.empty is empty\n'
-        'group public.kern1.invalid contains extraneous glyph(s): [a]\n'
-        'group public.kern1.lowercase contains extraneous glyph(s): [x, y, z]\n'
+        'group public.kern1.invalid ignored because none of its glyphs are in the font: [a]\n'
+        'group public.kern1.lowercase ignored because none of its glyphs are in the font: [x, y, z]\n'
         'pair (A public.kern2.invalid) references invalid group public.kern2.invalid\n'
         'pair (public.kern1.LAT_A a) references non-existent glyph a\n'
         'pair (public.kern1.empty a) references invalid group public.kern1.empty\n'
@@ -489,3 +492,107 @@ def test_ignore_suffix():
     args.output_name = fea_temp
     run_local(f, args)
     assert read_file(fea_example) == read_file(fea_temp)
+
+
+def test_rtl_prefix_tags():
+    assert is_rtl_group('public.kern1.ARA_alef')
+    assert is_rtl_group('public.kern2.HEB_bet')
+    assert is_rtl_group('@MMK_L_ARA_alef')
+    assert is_rtl_group('@MMK_R_HEB_bet')
+    assert not is_rtl_group('public.kern1.LAT_A')
+
+
+def test_designspace_group_order_cycle_returns_list():
+    f1 = defcon.Font()
+    f2 = defcon.Font()
+    for f in (f1, f2):
+        f.newGlyph('a')
+        f.newGlyph('b')
+    f1.groups['public.kern1.g'] = ['a', 'b']
+    f2.groups['public.kern1.g'] = ['b', 'a']
+    adapter = DesignspaceKernAdapter.__new__(DesignspaceKernAdapter)
+    adapter.fonts = [f1, f2]
+    groups = adapter.groups()
+    assert isinstance(groups['public.kern1.g'], list)
+    assert set(groups['public.kern1.g']) == {'a', 'b'}
+
+
+def test_rtl_only_subtables_uses_rtl_counter(tmp_path, capsys):
+    f = defcon.Font()
+    for name in ('alef', 'beh'):
+        f.newGlyph(name)
+    f.groups['public.kern1.ARA_a'] = ['alef']
+    f.groups['public.kern2.ARA_b'] = ['beh']
+    f.kerning[('public.kern1.ARA_a', 'public.kern2.ARA_b')] = -20
+    ufo_path = tmp_path / 'rtl_only.ufo'
+    f.save(ufo_path)
+    out_fea = tmp_path / 'kern.fea'
+    args = Defaults()
+    args.input_file = ufo_path
+    args.output_name = out_fea
+    args.write_subtables = True
+    run_local(defcon.Font(ufo_path), args)
+    out, _ = capsys.readouterr()
+    assert '1 subtables created' in out
+    assert out_fea.exists()
+
+
+def test_sanitizer_drops_only_bad_glyphs_in_source_order(capsys):
+    f = defcon.Font()
+    for name in ('A', 'B', 'C', 'V'):
+        f.newGlyph(name)
+    f.groups['public.kern1.first'] = ['A', 'missing']
+    f.groups['public.kern1.second'] = ['A', 'B']
+    f.groups['public.kern2.right'] = ['V']
+    f.kerning[('public.kern1.first', 'public.kern2.right')] = -40
+    f.kerning[('public.kern1.second', 'public.kern2.right')] = -20
+    ks = KerningSanitizer(UFOKernAdapter(f))
+    ks.report()
+    out, _ = capsys.readouterr()
+    assert ks.groups['public.kern1.first'] == ['A']
+    assert ks.groups['public.kern1.second'] == ['B']
+    assert ('public.kern1.first', 'public.kern2.right') in ks.kerning
+    assert ('public.kern1.second', 'public.kern2.right') in ks.kerning
+    assert 'missing glyph(s) dropped: [missing]' in out
+    assert 'glyph A dropped from group public.kern1.second: double-mapped on left side (kept in group public.kern1.first)' in out
+
+
+def test_decimal_kern_values_round_and_warn(capsys):
+    f = defcon.Font()
+    adapter = UFOKernAdapter(f)
+    assert adapter.value_string(12.0) == '12'
+    assert capsys.readouterr().err == ''
+    assert adapter.value_string(12.5) == '12'
+    assert 'warning: decimal kern value 12.5 rounded to 12' in capsys.readouterr().err
+    with pytest.raises(ValueError):
+        adapter.value_string(float('nan'))
+
+
+def test_quiet_mode_suppresses_routine_output(tmp_path, capsys):
+    ufo_path = TEST_DIR / 'kern_example.ufo'
+    out_fea = tmp_path / 'kern.fea'
+    args = Defaults()
+    args.input_file = ufo_path
+    args.output_name = out_fea
+    run(UFOKernAdapter(defcon.Font(ufo_path)), args, verbose=False)
+    out, err = capsys.readouterr()
+    assert out == ''
+    assert 'warning: kerning source has' in err
+    assert out_fea.exists()
+
+
+def test_directory_output_writes_default_kern_fea(tmp_path):
+    ufo_path = TEST_DIR / 'kern_example.ufo'
+    args = Defaults()
+    args.input_file = ufo_path
+    args.output_name = tmp_path
+    run(UFOKernAdapter(defcon.Font(ufo_path)), args, verbose=False)
+    assert (tmp_path / Defaults().output_name).exists()
+
+
+
+
+
+
+
+
