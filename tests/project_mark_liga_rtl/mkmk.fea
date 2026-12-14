@@ -1,13 +1,13 @@
-lookup MKMK_MARK_aboveAR {
-	lookupflag RightToLeft MarkAttachmentType @MC_aboveAR;
+lookup MKMK_MARK_aboveAR useExtension {
+	lookupflag UseMarkFilteringSet [@MC_aboveAR arFatha arFathatan];
 
 	pos mark arFatha <anchor 80 830> mark @MC_aboveAR;
 	pos mark arFathatan <anchor 75 1010> mark @MC_aboveAR;
 } MKMK_MARK_aboveAR;
 
 
-lookup MKMK_MARK_belowAR {
-	lookupflag RightToLeft MarkAttachmentType @MC_belowAR;
+lookup MKMK_MARK_belowAR useExtension {
+	lookupflag UseMarkFilteringSet [@MC_belowAR arKasra arKasratan];
 
 	pos mark arKasra <anchor 5 -120> mark @MC_belowAR;
 	pos mark arKasratan <anchor 10 -240> mark @MC_belowAR;
