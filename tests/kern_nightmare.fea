@@ -31,6 +31,11 @@
 @MMK_R_LAT_Y = [Y];
 @MMK_R_LAT_Z = [Z];
 
+
+lookup LTR_kerning useExtension {
+lookupflag IgnoreMarks;
+
+
 # glyph, glyph:
 pos B V -50;
 pos B X -30;
@@ -207,3 +212,7 @@ pos @MMK_L_LAT_Z @MMK_R_LAT_U -20;
 pos @MMK_L_LAT_Z @MMK_R_LAT_W -10;
 pos @MMK_L_LAT_Z @MMK_R_LAT_Y -10;
 pos @MMK_L_LAT_Z V -10;
+
+
+} LTR_kerning;
+

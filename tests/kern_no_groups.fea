@@ -2,6 +2,11 @@
 # MinKern: +/- 3 inclusive
 
 
+
+lookup LTR_kerning useExtension {
+lookupflag IgnoreMarks;
+
+
 # glyph, glyph:
 pos A A 20;
 pos A C 25;
@@ -11,3 +16,7 @@ pos B C -25;
 pos C A 15;
 pos C B -50;
 pos C C 5;
+
+
+} LTR_kerning;
+

@@ -12,6 +12,11 @@
 @MMK_R_IMNR_LC_RIGHT = [i dotlessi iacute icircumflex idieresis igrave imacron];
 @MMK_R_REH_2ND_ARA = [arReh arZain arRreh arJeh];
 
+
+lookup LTR_kerning useExtension {
+lookupflag IgnoreMarks;
+
+
 # group, glyph exceptions:
 enum pos @MMK_L_F_UC_LEFT idieresis 10;
 
@@ -19,8 +24,12 @@ enum pos @MMK_L_F_UC_LEFT idieresis 10;
 pos @MMK_L_F_UC_LEFT @MMK_R_IMNR_LC_RIGHT -30;
 
 
-lookup RTL_kerning {
-lookupflag RightToLeft IgnoreMarks;
+} LTR_kerning;
+
+
+
+lookup RTL_kerning useExtension {
+lookupflag IgnoreMarks;
 
 
 # RTL glyph, glyph exceptions:
