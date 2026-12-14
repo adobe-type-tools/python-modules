@@ -418,12 +418,12 @@ class DesignspaceMarkAdapter(MarkAdapter):
                 # If the glyph is absent put NONEPOS as the position
                 if g.name not in source:
                     for plist in position_map.values():
-                        postions.append(NONEPOS)
+                        plist.append(NONEPOS)
                     continue
                 foundNameSet = set()
                 for sga in source[g.name].anchors:
                     if sga.name not in anchorNameSet:
-                        sys.exit(f'Error: glyph {g.name} has anchor {a.name} '
+                        sys.exit(f'Error: glyph {g.name} has anchor {sga.name} '
                                 f'in source of instance {self.shortNames[i]} '
                                 'but not in source of default instance')
                     else:

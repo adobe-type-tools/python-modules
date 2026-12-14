@@ -267,3 +267,57 @@ def test_invalid_input_file(capsys):
         main([str(ufo_path)])
     out, err = capsys.readouterr()
     assert 'Unrecognized input file type' in err
+
+
+def make_designspace(tmp_path, default_glyphs, other_glyphs):
+    '''
+    Write a two-source designspace. Each glyph dictionary maps a glyph
+    name to a list of (anchor name, x, y) tuples.
+    '''
+    from fontTools.designspaceLib import AxisDescriptor, SourceDescriptor
+    ds_doc = DesignSpaceDocument()
+    axis = AxisDescriptor()
+    axis.name, axis.tag = 'weight', 'wght'
+    axis.minimum, axis.default, axis.maximum = 0, 0, 1000
+    ds_doc.addAxis(axis)
+    for weight, glyphs in ((0, default_glyphs), (1000, other_glyphs)):
+        font = Font()
+        for glyph_name, anchors in glyphs.items():
+            glyph = font.newGlyph(glyph_name)
+            for anchor_name, x, y in anchors:
+                glyph.appendAnchor({'name': anchor_name, 'x': x, 'y': y})
+        ufo_path = tmp_path / f'w{weight}.ufo'
+        font.save(str(ufo_path))
+        source = SourceDescriptor()
+        source.path = str(ufo_path)
+        source.location = {'weight': weight}
+        ds_doc.addSource(source)
+    ds_path = tmp_path / 'test.designspace'
+    ds_doc.write(ds_path)
+    return DesignSpaceDocument.fromfile(ds_path)
+
+
+def test_designspace_glyph_absent_from_source(tmp_path):
+    '''
+    a glyph absent from a non-default source gets NONEPOS for that source
+    '''
+    ds_doc = make_designspace(
+        tmp_path,
+        {'a': [('top', 100, 500)], 'b': [('top', 120, 520)]},
+        {'b': [('top', 130, 530)]})
+    anchor_info = DesignspaceMarkAdapter(ds_doc).anchor_glyphs()
+    assert anchor_info['a'].anchors[0].position == ((100, 500), NONEPOS)
+    assert anchor_info['b'].anchors[0].position == ((120, 520), (130, 530))
+
+
+def test_designspace_anchor_absent_from_default(tmp_path):
+    '''
+    the error names the anchor that is missing from the default source
+    '''
+    ds_doc = make_designspace(
+        tmp_path,
+        {'a': [('top', 100, 500)]},
+        {'a': [('top', 110, 510), ('bottom', 100, 0)]})
+    with pytest.raises(SystemExit) as exc_info:
+        DesignspaceMarkAdapter(ds_doc).anchor_glyphs()
+    assert 'has anchor bottom ' in str(exc_info.value)
